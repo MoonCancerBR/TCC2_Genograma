@@ -1,0 +1,49 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.myapplication">
+
+    <application
+        android:allowBackup="true"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MyApplication">
+
+        <!-- Tela de login passa a ser a inicial -->
+        <activity
+            android:name=".LoginActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Tela de registro -->
+        <activity
+            android:name=".RegisterActivity"
+            android:exported="false" />
+
+        <!-- Tela principal (pacientes) -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false" />
+
+        <!-- Formulário do paciente -->
+        <activity
+            android:name=".FormActivity"
+            android:exported="false" />
+
+        <!-- Visualização do JSON -->
+        <activity
+            android:name=".ViewJsonActivity"
+            android:exported="false" />
+
+        <!-- Genograma -->
+        <activity
+            android:name=".GenogramaActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="false" />
+
+    </application>
+
+</manifest>
