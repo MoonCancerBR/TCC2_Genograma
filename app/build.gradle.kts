@@ -49,6 +49,8 @@ dependencies {
     implementation("com.google.firebase:firebase-auth-ktx")
     implementation("com.google.firebase:firebase-firestore-ktx") // melhor que firebase-database pra app moderno
     implementation("com.google.firebase:firebase-auth:23.1.0")
+    implementation("com.google.firebase:firebase-firestore-ktx:25.1.1")
+
 
 
     // --- Material Design / UI ---

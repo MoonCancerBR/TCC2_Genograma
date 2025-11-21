@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
+import com.google.firebase.auth.FirebaseAuth
 
 class ViewJsonActivity : AppCompatActivity() {
 
@@ -15,11 +16,12 @@ class ViewJsonActivity : AppCompatActivity() {
         txtJson = findViewById(R.id.txtJson)
 
         val filename = intent.getStringExtra("filename")
-        if (!filename.isNullOrEmpty()) {
-            val f = File(filesDir, filename)
+        val usuario = FirebaseAuth.getInstance().currentUser
+
+        if (!filename.isNullOrEmpty() && usuario != null) {
+            val f = File(File(filesDir, usuario.uid), filename)
             if (f.exists()) {
-                val content = f.readText()
-                txtJson.text = content
+                txtJson.text = f.readText()
             } else {
                 txtJson.text = "Arquivo não encontrado: $filename"
             }

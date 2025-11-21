@@ -15,6 +15,10 @@ import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+
 
 class FormActivity : AppCompatActivity() {
 
@@ -335,22 +339,96 @@ class FormActivity : AppCompatActivity() {
     // ---------- Salvamento / construção do JSON ----------
     private fun onSave() {
         val json = buildJson()
-        if (!editingFilename.isNullOrEmpty()) {
-            // sobrescreve
-            val f = File(filesDir, editingFilename!!)
-            f.writeText(json.toString(4))
-            Toast.makeText(this, "Atualizado: $editingFilename", Toast.LENGTH_LONG).show()
-        } else {
-            // cria novo com timestamp
+
+        val usuario = FirebaseAuth.getInstance().currentUser
+        if (usuario == null) {
+            Toast.makeText(this, "Erro: usuário não autenticado.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val pastaUsuario = File(filesDir, usuario.uid)
+        if (!pastaUsuario.exists()) pastaUsuario.mkdirs()
+
+        val db = FirebaseFirestore.getInstance()
+
+        // Gerar filename novo ou usar o existente
+        val filename = editingFilename ?: run {
             val nome = findEditText("paciente_nome")?.text?.toString()?.trim()?.ifEmpty { "sem_nome" } ?: "sem_nome"
             val safe = nome.replace(Regex("[^a-zA-Z0-9_]"), "_")
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val filename = "dados_${safe}_$ts.json"
-            val f = File(filesDir, filename)
-            f.writeText(json.toString(4))
-            Toast.makeText(this, "Salvo como $filename", Toast.LENGTH_LONG).show()
+            "dados_${safe}_$ts.json"
         }
-        finish()
+
+        // Salva localmente
+        val file = File(pastaUsuario, filename)
+        file.writeText(json.toString(4))
+
+        // Salva/atualiza no Firestore
+        val dados = hashMapOf(
+            "filename" to filename,
+            "conteudo" to json.toMap()
+        )
+
+        db.collection("usuarios")
+            .document(usuario.uid)
+            .collection("pacientes")
+            .document(filename)
+            .set(dados, SetOptions.merge()) // merge evita sobrescrever tudo
+            .addOnSuccessListener {
+                Toast.makeText(this, if (editingFilename != null) "Atualizado!" else "Salvo!", Toast.LENGTH_SHORT).show()
+                finish() // volta pro MainActivity
+            }
+            .addOnFailureListener { e ->
+                Toast.makeText(this, "Erro ao salvar no Firestore: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+    }
+
+
+
+    private fun saveToFirestore(filename: String, jsonObj: JSONObject) {
+        val usuario = FirebaseAuth.getInstance().currentUser ?: return
+        val db = FirebaseFirestore.getInstance()
+
+        val mapa = jsonObj.toMap()  // converter JSON para Map
+
+        db.collection("usuarios")
+            .document(usuario.uid)
+            .collection("pacientes")
+            .document(filename)
+            .set(mapa, SetOptions.merge())
+            .addOnSuccessListener {
+                Toast.makeText(this, "Sincronizado com a nuvem!", Toast.LENGTH_SHORT).show()
+            }
+            .addOnFailureListener { e ->
+                Toast.makeText(this, "Falha ao sincronizar: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun JSONObject.toMap(): Map<String, Any> {
+        val map = mutableMapOf<String, Any>()
+        val keys = this.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = this.get(key)
+            map[key] = when (value) {
+                is JSONObject -> value.toMap()
+                is org.json.JSONArray -> {
+                    val list = mutableListOf<Any>()
+                    for (i in 0 until value.length()) {
+                        val item = value[i]
+                        list.add(
+                            when (item) {
+                                is JSONObject -> item.toMap()
+                                else -> item
+                            }
+                        )
+                    }
+                    list
+                }
+                else -> value
+            }
+        }
+        return map
     }
 
     private fun buildJson(): JSONObject {
@@ -495,23 +573,39 @@ class FormActivity : AppCompatActivity() {
     }
 
     // ---------- Carregar JSON e reconstruir dinamicamente ----------
+    // Cole esta única função dentro da class FormActivity (apenas 1 vez)
     private fun loadFromFile(filename: String) {
-        val f = File(filesDir, filename)
-        if (!f.exists()) return
-        val content = f.readText()
+        val usuario = FirebaseAuth.getInstance().currentUser
+        if (usuario == null) {
+            Toast.makeText(this, "Erro: usuário não autenticado.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val pastaUsuario = File(filesDir, usuario.uid)
+        if (!pastaUsuario.exists()) {
+            Toast.makeText(this, "Pasta do usuário não encontrada.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val file = File(pastaUsuario, filename)
+        if (!file.exists()) {
+            Toast.makeText(this, "Arquivo não encontrado: $filename", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val content = file.readText()
         val root = JSONObject(content)
 
-        // paciente
+        // --- preencher campos do paciente ---
         val paciente = root.optJSONObject("paciente") ?: JSONObject()
         findEditText("paciente_nome")?.setText(paciente.optString("nome", ""))
         findEditText("paciente_idade")?.setText(paciente.optString("idade", ""))
-        // spinner sexo paciente
-        val spPacSexo = findSpinner("paciente_sexo"); setSpinnerByValue(spPacSexo, paciente.optString("sexo", ""))
+        setSpinnerByValue(findSpinner("paciente_sexo"), paciente.optString("sexo", ""))
         findEditText("paciente_qtd_irmaos")?.setText(paciente.optInt("irmaos_qtd", 0).toString())
         findEditText("paciente_qtd_filhos")?.setText(paciente.optInt("filhos_qtd", 0).toString())
         findEditText("paciente_info_saude")?.setText(paciente.optString("info_saude", ""))
 
-        // gerar e preencher irmãos
+        // --- irmãos ---
         val irmaosArr = root.optJSONArray("irmaos") ?: JSONArray()
         generateSiblings(irmaosArr.length())
         for (i in 0 until irmaosArr.length()) {
@@ -521,18 +615,18 @@ class FormActivity : AppCompatActivity() {
             findEditText("irmao_${idx}_idade")?.setText(obj.optString("idade", ""))
             setSpinnerByValue(findSpinner("irmao_${idx}_sexo"), obj.optString("sexo", ""))
             setSpinnerByValue(findSpinner("irmao_${idx}_status"), obj.optString("status", ""))
-            // preencher relacionamento/motivo (os listeners do spinner já geram os campos condicionais)
             findEditText("irmao_${idx}_rel_desc")?.setText(obj.optString("descricao", ""))
             setSpinnerByValue(findSpinner("irmao_${idx}_rel"), obj.optString("relacionamento", ""))
             findEditText("irmao_${idx}_motivo_morte")?.setText(obj.optString("motivo_morte", ""))
             findEditText("irmao_${idx}_info_saude")?.setText(obj.optString("info_saude", ""))
         }
 
-        // filhos
+        // --- filhos ---
         val filhosArr = root.optJSONArray("filhos") ?: JSONArray()
         generateChildren(filhosArr.length())
         for (i in 0 until filhosArr.length()) {
-            val obj = filhosArr.getJSONObject(i); val idx = i + 1
+            val obj = filhosArr.getJSONObject(i)
+            val idx = i + 1
             findEditText("filho_${idx}_nome")?.setText(obj.optString("nome", ""))
             findEditText("filho_${idx}_idade")?.setText(obj.optString("idade", ""))
             setSpinnerByValue(findSpinner("filho_${idx}_sexo"), obj.optString("sexo", ""))
@@ -543,13 +637,12 @@ class FormActivity : AppCompatActivity() {
             findEditText("filho_${idx}_info_saude")?.setText(obj.optString("info_saude", ""))
         }
 
-        // pais
+        // --- pais ---
         val paisArr = root.optJSONArray("pais") ?: JSONArray()
         if (paisArr.length() >= 1) {
             val p = paisArr.getJSONObject(0)
             findEditText("pai_1_nome")?.setText(p.optString("nome", ""))
             findEditText("pai_1_idade")?.setText(p.optString("idade", ""))
-            // sexo do pai é fixo; apenas preenche status/relacionamento/motivo
             setSpinnerByValue(findSpinner("pai_1_status"), p.optString("status", ""))
             findEditText("pai_1_rel_desc")?.setText(p.optString("descricao", ""))
             setSpinnerByValue(findSpinner("pai_1_rel"), p.optString("relacionamento", ""))
@@ -557,7 +650,6 @@ class FormActivity : AppCompatActivity() {
             findEditText("pai_1_info_saude")?.setText(p.optString("info_saude", ""))
             findEditText("pai_qtd_irmaos")?.setText(p.optInt("irmaos_qtd", 0).toString())
         }
-
         if (paisArr.length() >= 2) {
             val m = paisArr.getJSONObject(1)
             findEditText("mae_1_nome")?.setText(m.optString("nome", ""))
@@ -570,11 +662,12 @@ class FormActivity : AppCompatActivity() {
             findEditText("mae_qtd_irmaos")?.setText(m.optInt("irmaos_qtd", 0).toString())
         }
 
-        // tios paternos
+        // --- tios paternos ---
         val tiosPArr = root.optJSONArray("tiosPaternos") ?: JSONArray()
         generateFatherUncles(tiosPArr.length())
         for (i in 0 until tiosPArr.length()) {
-            val obj = tiosPArr.getJSONObject(i); val idx = i + 1
+            val obj = tiosPArr.getJSONObject(i)
+            val idx = i + 1
             findEditText("tioP_${idx}_nome")?.setText(obj.optString("nome", ""))
             findEditText("tioP_${idx}_idade")?.setText(obj.optString("idade", ""))
             setSpinnerByValue(findSpinner("tioP_${idx}_sexo"), obj.optString("sexo", ""))
@@ -584,11 +677,12 @@ class FormActivity : AppCompatActivity() {
             findEditText("tioP_${idx}_motivo_morte")?.setText(obj.optString("motivo_morte", ""))
         }
 
-        // tios maternos
+        // --- tios maternos ---
         val tiosMArr = root.optJSONArray("tiosMaternos") ?: JSONArray()
         generateMotherUncles(tiosMArr.length())
         for (i in 0 until tiosMArr.length()) {
-            val obj = tiosMArr.getJSONObject(i); val idx = i + 1
+            val obj = tiosMArr.getJSONObject(i)
+            val idx = i + 1
             findEditText("tioM_${idx}_nome")?.setText(obj.optString("nome", ""))
             findEditText("tioM_${idx}_idade")?.setText(obj.optString("idade", ""))
             setSpinnerByValue(findSpinner("tioM_${idx}_sexo"), obj.optString("sexo", ""))
@@ -598,9 +692,8 @@ class FormActivity : AppCompatActivity() {
             findEditText("tioM_${idx}_motivo_morte")?.setText(obj.optString("motivo_morte", ""))
         }
 
-        // avós
+        // --- avós ---
         val avosArr = root.optJSONArray("avos") ?: JSONArray()
-        // para cada prefixo, preenche
         val avosPrefixes = listOf("avo_paterno", "avo_paterna", "avo_materno", "avo_materna")
         for (i in 0 until avosArr.length()) {
             val obj = avosArr.getJSONObject(i)
@@ -614,6 +707,7 @@ class FormActivity : AppCompatActivity() {
             findEditText("${pfx}_info_saude")?.setText(obj.optString("info_saude", ""))
         }
     }
+
 
     // ---------- utilitários para setar spinner por valor ----------
     private fun setSpinnerByValue(spinner: Spinner?, value: String) {
