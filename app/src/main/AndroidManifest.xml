@@ -25,7 +25,22 @@
         <!-- Tela principal (pacientes) -->
         <activity
             android:name=".MainActivity"
-            android:exported="false" />
+            android:exported="true">
+
+            <!-- Intent filter para receber arquivos JSON compartilhados -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:mimeType="application/json"
+                    android:scheme="content" />
+                <data
+                    android:mimeType="application/json"
+                    android:scheme="file" />
+            </intent-filter>
+
+        </activity>
 
         <!-- Formulário do paciente -->
         <activity
@@ -43,6 +58,17 @@
             android:configChanges="keyboardHidden|orientation|screenSize"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="false" />
+
+        <!-- FileProvider para compartilhar arquivos JSON -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.provider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

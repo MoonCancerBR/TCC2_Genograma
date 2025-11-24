@@ -25,6 +25,28 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <!-- Botão para importar paciente -->
+    <Button
+        android:id="@+id/btnImportarPaciente"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Importar paciente"
+        android:padding="12dp"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="#FF9800"
+        android:textColor="@android:color/white" />
+
+    <!-- Botão de desconectar -->
+    <Button
+        android:id="@+id/btnLogout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Desconectar"
+        android:padding="12dp"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="@android:color/holo_red_dark"
+        android:textColor="@android:color/white" />
+
     <!-- Botão flutuante de novo paciente -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/btnNovoPaciente"
@@ -35,17 +57,5 @@
         app:backgroundTint="#1976D2"
         app:srcCompat="@android:drawable/ic_input_add"
         android:layout_margin="16dp" />
-
-    <Button
-        android:id="@+id/btnLogout"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Desconectar"
-        android:padding="12dp"
-        android:backgroundTint="@android:color/holo_red_dark"
-        android:textColor="@android:color/white"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        android:layout_margin="16dp"/>
 
 </LinearLayout>

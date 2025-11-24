@@ -13,7 +13,8 @@ class PacientesAdapter(
     private val onEditar: (File) -> Unit,
     private val onVer: (File) -> Unit,
     private val onExcluir: (File) -> Unit,
-    private val onVerGenograma: (File) -> Unit // novo callback
+    private val onVerGenograma: (File) -> Unit, // novo callback
+    private val onCompartilhar: (File) -> Unit
 ) : RecyclerView.Adapter<PacientesAdapter.PacienteViewHolder>() {
 
     class PacienteViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -22,6 +23,9 @@ class PacientesAdapter(
         val btnVer: Button = view.findViewById(R.id.btnVer)
         val btnExcluir: Button = view.findViewById(R.id.btnExcluir)
         val btnVerGenograma: Button = view.findViewById(R.id.btnVerGenograma) // novo botão
+
+        val btnCompartilhar: Button = view.findViewById(R.id.btnCompartilhar)
+
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PacienteViewHolder {
@@ -32,7 +36,6 @@ class PacientesAdapter(
 
     override fun onBindViewHolder(holder: PacienteViewHolder, position: Int) {
         val arquivo = pacientes[position]
-        // display name: remove prefix and timestamp if present
         val nameDisplay = arquivo.name.removePrefix("dados_").removeSuffix(".json")
         holder.tvNomePaciente.text = nameDisplay
 
@@ -43,7 +46,8 @@ class PacientesAdapter(
             pacientes.removeAt(position)
             notifyItemRemoved(position)
         }
-        holder.btnVerGenograma.setOnClickListener { onVerGenograma(arquivo) } // ação do genograma
+        holder.btnVerGenograma.setOnClickListener { onVerGenograma(arquivo) }
+        holder.btnCompartilhar.setOnClickListener { onCompartilhar(arquivo) } // ação do compartilhar
     }
 
     override fun getItemCount() = pacientes.size
