@@ -45,19 +45,19 @@ android {
 
 dependencies {
     // --- Firebase ---
-    implementation(platform("com.google.firebase:firebase-bom:33.3.0")) // ✅ controla versões automaticamente
+    implementation(platform("com.google.firebase:firebase-bom:33.3.0"))
     implementation("com.google.firebase:firebase-auth-ktx")
-    implementation("com.google.firebase:firebase-firestore-ktx") // melhor que firebase-database pra app moderno
-    implementation("com.google.firebase:firebase-auth:23.1.0")
-    implementation("com.google.firebase:firebase-firestore-ktx:25.1.1")
+    implementation("com.google.firebase:firebase-firestore-ktx")
 
-
+// Use a versão mais recente
 
     // --- Material Design / UI ---
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.constraintlayout:constraintlayout:2.2.0")
+
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     // --- Compose ---
     implementation(libs.androidx.core.ktx)

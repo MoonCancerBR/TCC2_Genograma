@@ -5,233 +5,170 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Button
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.launch
 import java.io.File
-import org.json.JSONObject
-import androidx.core.content.FileProvider
+import java.util.concurrent.TimeUnit
+import com.example.myapplication.sync.SyncManager
+import com.example.myapplication.sync.SyncWorker
+
+private const val REQUEST_CODE_IMPORT_JSON = 1001
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var recyclerPacientes: RecyclerView
+    private lateinit var repository: DataRepository
     private lateinit var adapter: PacientesAdapter
-    private var firestoreListener: ListenerRegistration? = null
-
-    // ------------------- ACTIVITY RESULT API ------------------- //
-    private val importPacienteLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            importarPaciente(it)
-        }
-    }
+    private lateinit var recyclerView: RecyclerView
+    private val pacientes = mutableListOf<Paciente>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val btnLogout = findViewById<Button>(R.id.btnLogout)
-        btnLogout.setOnClickListener {
-            FirebaseAuth.getInstance().signOut()
-            val intent = Intent(this, LoginActivity::class.java)
-            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            startActivity(intent)
-        }
+        repository = DataRepository(this)
 
-        recyclerPacientes = findViewById(R.id.pacientesRecyclerView)
-        recyclerPacientes.layoutManager = LinearLayoutManager(this)
-
-        findViewById<FloatingActionButton>(R.id.btnNovoPaciente).setOnClickListener {
-            startActivity(Intent(this, FormActivity::class.java))
-        }
-
-        // Activity Result API para importar JSON
-        val importPacienteLauncher = registerForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.GetContent()
-        ) { uri ->
-            uri?.let { importarPaciente(it) }
-        }
-
-        // Botão para importar paciente manualmente
-        val btnImportarPaciente = findViewById<Button>(R.id.btnImportarPaciente)
-        btnImportarPaciente.setOnClickListener {
-            importPacienteLauncher.launch("application/json")
-        }
-
-        // Checa se o app foi aberto por um arquivo compartilhado
-        intent?.data?.let { uri ->
-            importarPaciente(uri)
-        }
-    }
-
-    /** ---------------------- COMPARTILHAR PACIENTE ---------------------- **/
-    fun compartilharPaciente(arquivo: File) {
-        val uri: Uri = FileProvider.getUriForFile(
-            this,
-            "${packageName}.provider",
-            arquivo
+        // 🔄 Configura WorkManager para sincronização automática
+        val workRequest = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "SyncWorker",
+            ExistingPeriodicWorkPolicy.KEEP,
+            workRequest
         )
 
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        // Verifica intents (importação)
+        handleIntent(intent)
 
-        startActivity(Intent.createChooser(intent, "Compartilhar paciente"))
-    }
+        // RecyclerView
+        recyclerView = findViewById(R.id.pacientesRecyclerView)
+        recyclerView.layoutManager = LinearLayoutManager(this)
 
-    /** ---------------------- IMPORTAR PACIENTE ---------------------- **/
-    private fun importarPaciente(uri: Uri) {
-        val usuario = FirebaseAuth.getInstance().currentUser ?: return
-        val pastaUsuario = File(filesDir, usuario.uid)
-        if (!pastaUsuario.exists()) pastaUsuario.mkdirs()
-
-        val filename = "dados_${System.currentTimeMillis()}.json"
-        val destino = File(pastaUsuario, filename)
-
-        try {
-            contentResolver.openInputStream(uri)?.use { input ->
-                destino.outputStream().use { output ->
-                    input.copyTo(output)
+        adapter = PacientesAdapter(
+            pacientes,
+            onVer = { paciente ->
+                val intent = Intent(this, PatientDetailActivity::class.java)
+                intent.putExtra("pacienteId", paciente.id)
+                startActivity(intent)
+            },
+            onExcluir = { paciente ->
+                lifecycleScope.launch {
+                    try {
+                        repository.deletePaciente(paciente.id)
+                        val position = pacientes.indexOf(paciente)
+                        if (position != -1) {
+                            pacientes.removeAt(position)
+                            adapter.notifyItemRemoved(position)
+                        }
+                        Toast.makeText(this@MainActivity, "Paciente removido!", Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "Erro: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onCompartilhar = { paciente ->
+                lifecycleScope.launch {
+                    val file = repository.savePacienteJsonLocally(paciente)
+                    if (file != null) shareFile(file)
                 }
             }
-            carregarLista()
-            salvarPacienteNoFirestore(destino)
-            Toast.makeText(this, "Paciente importado com sucesso!", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Erro ao importar paciente: ${e.message}", Toast.LENGTH_LONG).show()
+        )
+        recyclerView.adapter = adapter
+
+        // Botões
+        findViewById<Button>(R.id.btnLogout).setOnClickListener {
+            FirebaseAuth.getInstance().signOut()
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+        }
+
+        findViewById<FloatingActionButton>(R.id.btnNovoPaciente).setOnClickListener {
+            startActivity(Intent(this, BasicDataActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.btnImportarPaciente).setOnClickListener {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "application/json" }
+            startActivityForResult(intent, REQUEST_CODE_IMPORT_JSON)
         }
     }
 
-    private fun syncFromFirestore() {
-        val usuario = FirebaseAuth.getInstance().currentUser ?: return
-        val db = FirebaseFirestore.getInstance()
-        val pastaUsuario = File(filesDir, usuario.uid)
-        if (!pastaUsuario.exists()) pastaUsuario.mkdirs()
+    // Import via intent
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
 
-        db.collection("usuarios")
-            .document(usuario.uid)
-            .collection("pacientes")
-            .addSnapshotListener { snapshots, error ->
-                if (error != null) return@addSnapshotListener
+    private fun handleIntent(intent: Intent) {
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        }
+        uri?.let { importPaciente(it) }
+    }
 
-                snapshots?.documents?.forEach { doc ->
-                    val filename = doc.id
-                    val json = doc.get("conteudo") ?: return@forEach
-                    val arquivo = File(pastaUsuario, filename)
-                    arquivo.writeText(JSONObject(json as Map<*, *>).toString(4))
+    // Import via seletor de arquivos
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CODE_IMPORT_JSON && resultCode == RESULT_OK) {
+            data?.data?.let { importPaciente(it) }
+        }
+    }
+
+    private fun importPaciente(uri: Uri) {
+        lifecycleScope.launch {
+            try {
+                val jsonString = contentResolver.openInputStream(uri)
+                    ?.bufferedReader()
+                    ?.readText()
+
+                if (jsonString != null) {
+                    val paciente = repository.importPacienteFromJson(jsonString)
+                    if (paciente != null) {
+                        Toast.makeText(this@MainActivity, "Importado com sucesso!", Toast.LENGTH_LONG).show()
+                        loadPacientes()
+                    }
                 }
-
-                carregarLista()
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Erro: ${e.message}", Toast.LENGTH_LONG).show()
             }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        syncFromFirestore()
+        loadPacientes()
     }
 
-    override fun onPause() {
-        super.onPause()
-        firestoreListener?.remove()
+    override fun onStart() {
+        super.onStart()
+        // ✨ Sincroniza tudo ao abrir
+        SyncManager(this).syncAllIfOnline()
     }
 
-    private fun setupFirestoreListener() {
-        val usuario = FirebaseAuth.getInstance().currentUser ?: return
-        val db = FirebaseFirestore.getInstance()
-        val pastaUsuario = File(filesDir, usuario.uid)
-        if (!pastaUsuario.exists()) pastaUsuario.mkdirs()
-
-        firestoreListener = db.collection("usuarios")
-            .document(usuario.uid)
-            .collection("pacientes")
-            .addSnapshotListener { snapshots, error ->
-                if (error != null) return@addSnapshotListener
-
-                snapshots?.documents?.forEach { doc ->
-                    val filename = doc.id
-                    val jsonData = doc.getString("json") ?: return@forEach
-                    val file = File(pastaUsuario, filename)
-                    if (!file.exists() || file.readText() != jsonData) {
-                        file.writeText(jsonData)
-                    }
-                }
-
-                carregarLista()
-            }
+    private fun loadPacientes() {
+        lifecycleScope.launch {
+            val lista = repository.getPacientes()
+            pacientes.clear()
+            pacientes.addAll(lista)
+            adapter.notifyDataSetChanged()
+        }
     }
 
-    private fun carregarLista() {
-        val arquivos = listarPacientes().toMutableList()
-
-        adapter = PacientesAdapter(
-            arquivos,
-            onEditar = { arquivo ->
-                startActivity(Intent(this, FormActivity::class.java).apply {
-                    putExtra("filename", arquivo.name)
-                })
-            },
-            onVer = { arquivo ->
-                startActivity(Intent(this, ViewJsonActivity::class.java).apply {
-                    putExtra("filename", arquivo.name)
-                })
-            },
-            onExcluir = { arquivo ->
-                excluirPaciente(arquivo)
-            },
-            onVerGenograma = { arquivo ->
-                startActivity(Intent(this, GenogramaActivity::class.java).apply {
-                    putExtra("filename", arquivo.name)
-                })
-            },
-            onCompartilhar = { arquivo ->
-                compartilharPaciente(arquivo)
-            }
-        )
-
-        recyclerPacientes.adapter = adapter
-    }
-
-    private fun listarPacientes(): List<File> {
-        val usuario = FirebaseAuth.getInstance().currentUser ?: return emptyList()
-        val pastaUsuario = File(filesDir, usuario.uid)
-        if (!pastaUsuario.exists()) pastaUsuario.mkdir()
-
-        return pastaUsuario.listFiles()
-            ?.filter { it.name.startsWith("dados_") && it.name.endsWith(".json") }
-            ?: emptyList()
-    }
-
-    private fun excluirPaciente(arquivo: File) {
-        val usuario = FirebaseAuth.getInstance().currentUser ?: return
-        val db = FirebaseFirestore.getInstance()
-        val filename = arquivo.name
-
-        arquivo.delete()
-
-        db.collection("usuarios")
-            .document(usuario.uid)
-            .collection("pacientes")
-            .document(filename)
-            .delete()
-    }
-
-    fun salvarPacienteNoFirestore(arquivo: File) {
-        val usuario = FirebaseAuth.getInstance().currentUser ?: return
-        val db = FirebaseFirestore.getInstance()
-        val jsonString = arquivo.readText()
-
-        db.collection("usuarios")
-            .document(usuario.uid)
-            .collection("pacientes")
-            .document(arquivo.name)
-            .set(mapOf("json" to jsonString))
+    private fun shareFile(file: File) {
+        val uri = FileProvider.getUriForFile(this, applicationContext.packageName + ".provider", file)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(shareIntent, "Compartilhar Paciente"))
     }
 }

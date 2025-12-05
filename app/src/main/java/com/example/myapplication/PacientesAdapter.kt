@@ -6,26 +6,19 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import java.io.File
 
 class PacientesAdapter(
-    private val pacientes: MutableList<File>,
-    private val onEditar: (File) -> Unit,
-    private val onVer: (File) -> Unit,
-    private val onExcluir: (File) -> Unit,
-    private val onVerGenograma: (File) -> Unit, // novo callback
-    private val onCompartilhar: (File) -> Unit
+    private val pacientes: MutableList<Paciente>, // Alterado de File para Paciente
+    private val onExcluir: (Paciente) -> Unit, // Alterado de File para Paciente
+    private val onCompartilhar: (Paciente) -> Unit,
+    private val onVer: (Paciente) -> Unit // Novo callback para visualização
 ) : RecyclerView.Adapter<PacientesAdapter.PacienteViewHolder>() {
 
     class PacienteViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val tvNomePaciente: TextView = view.findViewById(R.id.tvNomePaciente)
-        val btnEditar: Button = view.findViewById(R.id.btnEditar)
-        val btnVer: Button = view.findViewById(R.id.btnVer)
         val btnExcluir: Button = view.findViewById(R.id.btnExcluir)
-        val btnVerGenograma: Button = view.findViewById(R.id.btnVerGenograma) // novo botão
-
         val btnCompartilhar: Button = view.findViewById(R.id.btnCompartilhar)
-
+        val btnVer: Button = view.findViewById(R.id.btnVer) // Novo botão de visualização
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PacienteViewHolder {
@@ -35,20 +28,24 @@ class PacientesAdapter(
     }
 
     override fun onBindViewHolder(holder: PacienteViewHolder, position: Int) {
-        val arquivo = pacientes[position]
-        val nameDisplay = arquivo.name.removePrefix("dados_").removeSuffix(".json")
-        holder.tvNomePaciente.text = nameDisplay
+        val paciente = pacientes[position] // Agora é um objeto Paciente
+        holder.tvNomePaciente.text = paciente.nome
+        holder.btnCompartilhar.setOnClickListener { onCompartilhar(paciente) }
+        holder.btnVer.setOnClickListener { onVer(paciente) } // Adiciona o listener para o botão "Ver"
 
-        holder.btnEditar.setOnClickListener { onEditar(arquivo) }
-        holder.btnVer.setOnClickListener { onVer(arquivo) }
         holder.btnExcluir.setOnClickListener {
-            onExcluir(arquivo)
-            pacientes.removeAt(position)
-            notifyItemRemoved(position)
+            onExcluir(paciente) // Chama o callback de exclusão na MainActivity
+            // A remoção da lista e o notifyItemRemoved deve ser feito na MainActivity
+            // após a exclusão bem-sucedida no repositório.
         }
-        holder.btnVerGenograma.setOnClickListener { onVerGenograma(arquivo) }
-        holder.btnCompartilhar.setOnClickListener { onCompartilhar(arquivo) } // ação do compartilhar
     }
 
     override fun getItemCount() = pacientes.size
+
+    // Função para atualizar a lista (necessária para o novo fluxo)
+    fun updateList(newList: List<Paciente>) {
+        pacientes.clear()
+        pacientes.addAll(newList)
+        notifyDataSetChanged()
+    }
 }

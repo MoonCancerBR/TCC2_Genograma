@@ -47,15 +47,15 @@
         android:backgroundTint="@android:color/holo_red_dark"
         android:textColor="@android:color/white" />
 
-    <!-- Botão flutuante de novo paciente -->
+    <!-- Botão flutuante de novo paciente (AGORA LEVA PARA O FORMULÁRIO BÁSICO ) -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/btnNovoPaciente"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="end"
-        android:contentDescription="Adicionar paciente"
+        android:contentDescription="Adicionar novo paciente"
         app:backgroundTint="#1976D2"
         app:srcCompat="@android:drawable/ic_input_add"
-        android:layout_margin="16dp" />
+        android:layout_marginTop="16dp" />
 
 </LinearLayout>
